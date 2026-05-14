@@ -27,6 +27,8 @@ export interface ScrapedMetrics {
   downloads: number | null;
   detected_limit: number | null;
   remaining_limit: number | null;
+  /** ISO-8601 date (YYYY-MM-DD) of the most recent submission/upload if detectable. */
+  last_upload_at: string | null;
   raw_text: string;
 }
 
@@ -113,7 +115,8 @@ export async function scrapeContributorDashboard(
     metrics.downloads != null ||
     metrics.pending_count != null ||
     metrics.approved_count != null ||
-    metrics.rejected_count != null;
+    metrics.rejected_count != null ||
+    metrics.last_upload_at != null;
   if (!anyMetric && !contributorName) {
     return {
       status: 'Expired',
@@ -163,7 +166,12 @@ async function readContributorName(page: Page): Promise<string | null> {
   return null;
 }
 
-const LABELS: Record<keyof Omit<ScrapedMetrics, 'contributor_name' | 'raw_text'>, RegExp[]> = {
+// last_upload_at is handled by parseLastUploadDate, not by the numeric label
+// regex table below.
+const LABELS: Record<
+  keyof Omit<ScrapedMetrics, 'contributor_name' | 'raw_text' | 'last_upload_at'>,
+  RegExp[]
+> = {
   portfolio_count: [
     /portfolio\s*(?:size|count)?\s*[:-]?\s*([\d.,]+)/i,
     /(?:total\s+)?assets?\s*[:-]?\s*([\d.,]+)/i,
@@ -208,6 +216,7 @@ export function parseMetricsFromText(text: string): ScrapedMetrics {
     downloads: null,
     detected_limit: null,
     remaining_limit: null,
+    last_upload_at: null,
     raw_text: text,
   };
   (Object.keys(LABELS) as Array<keyof typeof LABELS>).forEach((key) => {
@@ -223,6 +232,7 @@ export function parseMetricsFromText(text: string): ScrapedMetrics {
       }
     }
   });
+  out.last_upload_at = parseLastUploadDate(text);
   return out;
 }
 
@@ -235,6 +245,88 @@ function toNumber(raw: string): number | null {
   return n;
 }
 
+/**
+ * Best-effort parser for a "Last submitted / Last uploaded / Most recent submission"
+ * date label on the contributor dashboard. Returns an ISO date (`YYYY-MM-DD`) or
+ * `null` if no recognisable date is found. Supports a few common shapes:
+ *   - "Last submitted: January 5, 2026"
+ *   - "Last upload: 2026-01-05"
+ *   - "Most recent submission: 5 Jan 2026"
+ *   - "Last uploaded 3 days ago"
+ */
+export function parseLastUploadDate(text: string, now: Date = new Date()): string | null {
+  const labelPattern =
+    /(?:last\s+(?:upload(?:ed)?|submitted|submission)|most\s+recent\s+(?:upload|submission))(?:\s+on)?\s*[:-]?\s*([^\n\r]{1,80})/i;
+  const m = text.match(labelPattern);
+  if (!m) return null;
+  const candidate = m[1].trim();
+
+  // "3 days ago" / "yesterday" / "today"
+  const relative = candidate.match(/(?:(\d{1,4})\s+day(?:s)?\s+ago|today|yesterday)/i);
+  if (relative) {
+    const days = relative[0].toLowerCase() === 'today'
+      ? 0
+      : relative[0].toLowerCase() === 'yesterday'
+      ? 1
+      : Number(relative[1]);
+    if (Number.isFinite(days) && days >= 0 && days < 4000) {
+      const d = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+      return toIsoDate(d);
+    }
+  }
+
+  // ISO-ish: 2026-01-05, 2026/01/05
+  const iso = candidate.match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  if (iso) {
+    const y = Number(iso[1]);
+    const mo = Number(iso[2]);
+    const d = Number(iso[3]);
+    if (isValidYmd(y, mo, d)) return formatYmd(y, mo, d);
+  }
+
+  // "January 5, 2026" / "Jan 5, 2026" / "5 Jan 2026" / "5 January 2026"
+  const monthMap: Record<string, number> = {
+    jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3, apr: 4, april: 4,
+    may: 5, jun: 6, june: 6, jul: 7, july: 7, aug: 8, august: 8, sep: 9, sept: 9,
+    september: 9, oct: 10, october: 10, nov: 11, november: 11, dec: 12, december: 12,
+  };
+  const nameFirst = candidate.match(
+    /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember|t)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b[ ,]+(\d{1,2})(?:[ ,]+|st|nd|rd|th)*\s*[, ]?\s*(\d{4})/i,
+  );
+  if (nameFirst) {
+    const mo = monthMap[nameFirst[1].toLowerCase()];
+    const d = Number(nameFirst[2]);
+    const y = Number(nameFirst[3]);
+    if (mo && isValidYmd(y, mo, d)) return formatYmd(y, mo, d);
+  }
+  const dayFirst = candidate.match(
+    /\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember|t)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{4})/i,
+  );
+  if (dayFirst) {
+    const d = Number(dayFirst[1]);
+    const mo = monthMap[dayFirst[2].toLowerCase()];
+    const y = Number(dayFirst[3]);
+    if (mo && isValidYmd(y, mo, d)) return formatYmd(y, mo, d);
+  }
+
+  return null;
+}
+
+function isValidYmd(y: number, m: number, d: number): boolean {
+  if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) return false;
+  if (m < 1 || m > 12 || d < 1 || d > 31) return false;
+  if (y < 1990 || y > 2200) return false;
+  return true;
+}
+
+function formatYmd(y: number, m: number, d: number): string {
+  return `${y.toString().padStart(4, '0')}-${m.toString().padStart(2, '0')}-${d.toString().padStart(2, '0')}`;
+}
+
+function toIsoDate(d: Date): string {
+  return formatYmd(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+}
+
 export function summarizeForLog(metrics: ScrapedMetrics | null): string {
   if (!metrics) return 'no metrics';
   const fields: string[] = [];
@@ -243,6 +335,7 @@ export function summarizeForLog(metrics: ScrapedMetrics | null): string {
   if (metrics.balance != null) fields.push(`balance=${metrics.balance}`);
   if (metrics.earnings != null) fields.push(`earnings=${metrics.earnings}`);
   if (metrics.downloads != null) fields.push(`downloads=${metrics.downloads}`);
+  if (metrics.last_upload_at != null) fields.push(`last_upload=${metrics.last_upload_at}`);
   if (fields.length === 0) return 'no metrics extracted';
   return fields.join(', ');
 }

@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseMetricsFromText, summarizeForLog } from './scraper';
+import { parseLastUploadDate, parseMetricsFromText, summarizeForLog } from './scraper';
 
 describe('parseMetricsFromText', () => {
   it('extracts portfolio, balance, earnings, downloads, pending and limits', () => {
@@ -44,5 +44,66 @@ describe('parseMetricsFromText', () => {
 
   it('summarizeForLog handles nulls', () => {
     assert.equal(summarizeForLog(null), 'no metrics');
+  });
+});
+
+describe('parseLastUploadDate', () => {
+  // Anchor "now" so relative dates are deterministic.
+  const NOW = new Date('2026-05-14T12:00:00Z');
+
+  it('parses ISO YYYY-MM-DD after a "Last submitted" label', () => {
+    assert.equal(
+      parseLastUploadDate('Last submitted: 2026-01-05', NOW),
+      '2026-01-05',
+    );
+  });
+
+  it('parses YYYY/MM/DD after a "Last upload" label', () => {
+    assert.equal(
+      parseLastUploadDate('Last upload 2026/03/09 - 24 files', NOW),
+      '2026-03-09',
+    );
+  });
+
+  it('parses "N days ago" relative dates', () => {
+    assert.equal(
+      parseLastUploadDate('Last uploaded 3 days ago', NOW),
+      '2026-05-11',
+    );
+  });
+
+  it('parses "yesterday" and "today"', () => {
+    assert.equal(parseLastUploadDate('Last submitted yesterday', NOW), '2026-05-13');
+    assert.equal(parseLastUploadDate('Last submitted today', NOW), '2026-05-14');
+  });
+
+  it('parses "Month D, YYYY" English dates', () => {
+    assert.equal(
+      parseLastUploadDate('Last submitted: January 5, 2026', NOW),
+      '2026-01-05',
+    );
+    assert.equal(
+      parseLastUploadDate('Most recent submission Jan 5 2026', NOW),
+      '2026-01-05',
+    );
+  });
+
+  it('parses "D Mon YYYY" day-first English dates', () => {
+    assert.equal(
+      parseLastUploadDate('Last upload: 5 Jan 2026', NOW),
+      '2026-01-05',
+    );
+    assert.equal(
+      parseLastUploadDate('Last submitted 21 February 2026', NOW),
+      '2026-02-21',
+    );
+  });
+
+  it('returns null when no last-upload label is present', () => {
+    assert.equal(parseLastUploadDate('Portfolio Size: 1,245', NOW), null);
+  });
+
+  it('returns null when the label is present but the value is unparseable', () => {
+    assert.equal(parseLastUploadDate('Last submitted: a long time ago', NOW), null);
   });
 });

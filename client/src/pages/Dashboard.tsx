@@ -1,15 +1,25 @@
 import { useEffect, useState } from 'react';
 import { api, type Account } from '../api';
-import { StatusPill, formatDate, formatNumber } from '../components/StatusPill';
+import {
+  LastUploadBadge,
+  StatusPill,
+  daysSince,
+  formatDate,
+  formatNumber,
+} from '../components/StatusPill';
 import type { Page } from '../App';
 
 export function Dashboard({ onNavigate }: { onNavigate: (p: Page) => void }): JSX.Element {
   const [accounts, setAccounts] = useState<Account[] | null>(null);
+  const [threshold, setThreshold] = useState(7);
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
-    api.listAccounts()
-      .then((r) => setAccounts(r.accounts))
+    Promise.all([api.listAccounts(), api.getSettings()])
+      .then(([acc, s]) => {
+        setAccounts(acc.accounts);
+        setThreshold(s.upload_threshold_days);
+      })
       .catch((e) => setErr((e as Error).message));
   }, []);
 
@@ -26,6 +36,10 @@ export function Dashboard({ onNavigate }: { onNavigate: (p: Page) => void }): JS
     (sum, a) => sum + (a.latest_snapshot?.balance ?? 0),
     0,
   );
+  const overdueCount = accounts.filter((a) => {
+    const d = daysSince(a.last_upload_at);
+    return d != null && d >= threshold;
+  }).length;
 
   return (
     <>
@@ -47,6 +61,11 @@ export function Dashboard({ onNavigate }: { onNavigate: (p: Page) => void }): JS
           <div className="label">Total Balance</div>
           <div className="value">{formatNumber(totalBalance)}</div>
         </div>
+        <div className="card">
+          <div className="label">Upload Overdue</div>
+          <div className={`value ${overdueCount > 0 ? 'danger-text' : ''}`}>{overdueCount}</div>
+          <div className="muted" style={{ fontSize: 11 }}>&gt; {threshold} days since last upload</div>
+        </div>
       </div>
 
       <h3>Latest Sync</h3>
@@ -67,6 +86,7 @@ export function Dashboard({ onNavigate }: { onNavigate: (p: Page) => void }): JS
                 <th className="right">Balance</th>
                 <th className="right">Earnings</th>
                 <th className="right">Downloads</th>
+                <th>Last Upload</th>
                 <th>Last Sync</th>
               </tr>
             </thead>
@@ -81,6 +101,7 @@ export function Dashboard({ onNavigate }: { onNavigate: (p: Page) => void }): JS
                   <td className="right">{formatNumber(a.latest_snapshot?.balance ?? null)}</td>
                   <td className="right">{formatNumber(a.latest_snapshot?.earnings ?? null)}</td>
                   <td className="right">{formatNumber(a.latest_snapshot?.downloads ?? null)}</td>
+                  <td><LastUploadBadge date={a.last_upload_at} thresholdDays={threshold} /></td>
                   <td className="nowrap muted">{formatDate(a.last_sync_at)}</td>
                 </tr>
               ))}

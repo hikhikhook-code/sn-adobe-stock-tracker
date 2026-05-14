@@ -21,6 +21,7 @@ export interface MetricSnapshot {
   downloads: number | null;
   detected_limit: number | null;
   remaining_limit: number | null;
+  last_upload_at: string | null;
   raw_snapshot_json: string | null;
   synced_at: string;
 }
@@ -35,6 +36,7 @@ export interface Account {
   status: LoginStatus;
   notes: string | null;
   last_sync_at: string | null;
+  last_upload_at: string | null;
   created_at: string;
   updated_at: string;
   latest_snapshot: MetricSnapshot | null;
@@ -94,6 +96,7 @@ export const api = {
     email_hint: string | null;
     login_method: LoginMethod;
     notes: string | null;
+    last_upload_at: string | null;
   }>): Promise<{ account: Account }> {
     return request(`/api/accounts/${id}`, { method: 'PATCH', body: JSON.stringify(input) });
   },
@@ -136,11 +139,18 @@ export const api = {
     settings: { key: string; value: string }[];
     paths: { data_dir: string; profiles_dir: string; db_path: string };
     sync_delay_ms: number;
+    upload_threshold_days: number;
   }> {
     return request('/api/settings');
   },
   setSyncDelay(value: number): Promise<{ ok: true }> {
     return request('/api/settings/sync_delay_ms', {
+      method: 'PUT',
+      body: JSON.stringify({ value }),
+    });
+  },
+  setUploadThresholdDays(value: number): Promise<{ ok: true }> {
+    return request('/api/settings/upload_threshold_days', {
       method: 'PUT',
       body: JSON.stringify({ value }),
     });

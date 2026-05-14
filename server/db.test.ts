@@ -74,4 +74,23 @@ describe('db', () => {
     deleteAccount(a.id, db);
     assert.equal(listSnapshots({ accountId: a.id }, db).length, 0);
   });
+
+  it('round-trips last_upload_at on both accounts and snapshots', () => {
+    const db = openInMemoryDb();
+    const a = createAccount({ label: 'A', login_method: 'browser' }, db);
+    const updated = updateAccount(a.id, { last_upload_at: '2026-05-01' }, db);
+    assert.equal(updated?.last_upload_at, '2026-05-01');
+
+    const snap = insertSnapshot(
+      { account_id: a.id, portfolio_count: 5, last_upload_at: '2026-05-07' },
+      db,
+    );
+    assert.equal(snap.last_upload_at, '2026-05-07');
+    const latest = latestSnapshotForAccount(a.id, db);
+    assert.equal(latest?.last_upload_at, '2026-05-07');
+
+    // Clearing back to null also works.
+    const cleared = updateAccount(a.id, { last_upload_at: null }, db);
+    assert.equal(cleared?.last_upload_at, null);
+  });
 });

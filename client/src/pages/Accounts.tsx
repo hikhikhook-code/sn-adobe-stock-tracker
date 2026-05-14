@@ -2,11 +2,12 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, exportUrls, type Account } from '../api';
 import { AccountForm } from '../components/AccountForm';
 import { ImportCookiesModal } from '../components/ImportCookiesModal';
-import { StatusPill, formatDate, formatNumber } from '../components/StatusPill';
+import { LastUploadBadge, StatusPill, formatDate, formatNumber } from '../components/StatusPill';
 import { useToast } from '../components/ToastProvider';
 
 export function Accounts(): JSX.Element {
   const [accounts, setAccounts] = useState<Account[] | null>(null);
+  const [threshold, setThreshold] = useState(7);
   const [err, setErr] = useState<string | null>(null);
   const [showForm, setShowForm] = useState<{ kind: 'create' } | { kind: 'edit'; account: Account } | null>(null);
   const [cookieModalFor, setCookieModalFor] = useState<Account | null>(null);
@@ -18,7 +19,12 @@ export function Accounts(): JSX.Element {
     api.listAccounts().then((r) => setAccounts(r.accounts)).catch((e) => setErr((e as Error).message));
   }, []);
 
-  useEffect(() => { refresh(); }, [refresh]);
+  useEffect(() => {
+    refresh();
+    api.getSettings().then((s) => setThreshold(s.upload_threshold_days)).catch(() => {
+      // non-fatal: fall back to default 7
+    });
+  }, [refresh]);
 
   if (err) return <div className="card status danger">{err}</div>;
   if (!accounts) return <div className="empty">Loading…</div>;
@@ -116,6 +122,7 @@ export function Accounts(): JSX.Element {
                 <th className="right">Balance</th>
                 <th className="right">Earnings</th>
                 <th className="right">Downloads</th>
+                <th>Last Upload</th>
                 <th>Last Sync</th>
                 <th>Actions</th>
               </tr>
@@ -139,6 +146,7 @@ export function Accounts(): JSX.Element {
                     <td className="right">{formatNumber(a.latest_snapshot?.balance ?? null)}</td>
                     <td className="right">{formatNumber(a.latest_snapshot?.earnings ?? null)}</td>
                     <td className="right">{formatNumber(a.latest_snapshot?.downloads ?? null)}</td>
+                    <td><LastUploadBadge date={a.last_upload_at} thresholdDays={threshold} /></td>
                     <td className="nowrap muted">{formatDate(a.last_sync_at)}</td>
                     <td>
                       <div className="actions">

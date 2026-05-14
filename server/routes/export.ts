@@ -28,6 +28,7 @@ function buildAccountsCsv(): string {
     'downloads',
     'pending_review',
     'submission_limit',
+    'last_upload',
     'last_sync',
   ];
   const rows: string[][] = [header];
@@ -43,6 +44,7 @@ function buildAccountsCsv(): string {
       snap?.downloads?.toString() ?? '',
       snap?.pending_count?.toString() ?? '',
       snap?.detected_limit?.toString() ?? '',
+      acc.last_upload_at ?? '',
       acc.last_sync_at ?? '',
     ]);
   }
@@ -62,6 +64,7 @@ function buildHistoryCsv(accountId?: number): string {
     'downloads',
     'detected_limit',
     'remaining_limit',
+    'last_upload',
   ];
   const accounts = listAccounts();
   const accountById = new Map<number, AccountRow>(accounts.map((a) => [a.id, a]));
@@ -81,6 +84,7 @@ function buildHistoryCsv(accountId?: number): string {
       snap.downloads?.toString() ?? '',
       snap.detected_limit?.toString() ?? '',
       snap.remaining_limit?.toString() ?? '',
+      snap.last_upload_at ?? '',
     ]);
   }
   return rows.map((r) => r.map(csvEscape).join(',')).join('\n');

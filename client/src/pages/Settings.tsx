@@ -5,6 +5,7 @@ import { useToast } from '../components/ToastProvider';
 export function Settings(): JSX.Element {
   const [settings, setSettings] = useState<Awaited<ReturnType<typeof api.getSettings>> | null>(null);
   const [syncDelay, setSyncDelay] = useState(2000);
+  const [uploadThreshold, setUploadThreshold] = useState(7);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const { notify } = useToast();
@@ -14,6 +15,7 @@ export function Settings(): JSX.Element {
       .then((s) => {
         setSettings(s);
         setSyncDelay(s.sync_delay_ms);
+        setUploadThreshold(s.upload_threshold_days);
       })
       .catch((e) => setErr((e as Error).message));
   };
@@ -28,6 +30,19 @@ export function Settings(): JSX.Element {
     try {
       await api.setSyncDelay(syncDelay);
       notify('Sync delay saved', 'ok');
+      load();
+    } catch (e) {
+      notify((e as Error).message, 'danger');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onSaveThreshold = async () => {
+    setBusy(true);
+    try {
+      await api.setUploadThresholdDays(uploadThreshold);
+      notify('Upload threshold saved', 'ok');
       load();
     } catch (e) {
       notify((e as Error).message, 'danger');
@@ -68,6 +83,30 @@ export function Settings(): JSX.Element {
           </label>
           <div className="row">
             <button className="btn primary" disabled={busy} onClick={onSaveDelay}>
+              {busy ? 'Saving…' : 'Save'}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <h3>Upload Reminder</h3>
+      <div className="card">
+        <div className="form">
+          <label>
+            Show red badge when last upload is older than (days)
+            <input
+              type="number"
+              min={1}
+              max={365}
+              value={uploadThreshold}
+              onChange={(e) => setUploadThreshold(Number(e.target.value))}
+            />
+            <span className="muted" style={{ fontSize: 11 }}>
+              Default is 7 days. Accounts with a last upload older than this will be highlighted on the Dashboard and Accounts page.
+            </span>
+          </label>
+          <div className="row">
+            <button className="btn primary" disabled={busy} onClick={onSaveThreshold}>
               {busy ? 'Saving…' : 'Save'}
             </button>
           </div>
