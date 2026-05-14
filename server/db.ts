@@ -23,6 +23,7 @@ export interface AccountRow {
   status: LoginStatus;
   notes: string | null;
   last_sync_at: string | null;
+  last_upload_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -39,6 +40,7 @@ export interface MetricSnapshotRow {
   downloads: number | null;
   detected_limit: number | null;
   remaining_limit: number | null;
+  last_upload_at: string | null;
   raw_snapshot_json: string | null;
   synced_at: string;
 }
@@ -92,6 +94,7 @@ function migrate(db: DatabaseType): void {
       status           TEXT    NOT NULL DEFAULT 'Unknown',
       notes            TEXT,
       last_sync_at     TEXT,
+      last_upload_at   TEXT,
       created_at       TEXT    NOT NULL DEFAULT (datetime('now')),
       updated_at       TEXT    NOT NULL DEFAULT (datetime('now'))
     );
@@ -108,6 +111,7 @@ function migrate(db: DatabaseType): void {
       downloads          INTEGER,
       detected_limit     INTEGER,
       remaining_limit    INTEGER,
+      last_upload_at     TEXT,
       raw_snapshot_json  TEXT,
       synced_at          TEXT    NOT NULL DEFAULT (datetime('now'))
     );
@@ -132,6 +136,21 @@ function migrate(db: DatabaseType): void {
       value TEXT NOT NULL
     );
   `);
+
+  // Idempotent ALTERs for upgrading older DB files in place.
+  addColumnIfMissing(db, 'accounts', 'last_upload_at', 'TEXT');
+  addColumnIfMissing(db, 'metric_snapshots', 'last_upload_at', 'TEXT');
+}
+
+function addColumnIfMissing(
+  db: DatabaseType,
+  table: string,
+  column: string,
+  type: string,
+): void {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  if (cols.some((c) => c.name === column)) return;
+  db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
 }
 
 /* ---------- account queries ---------- */
@@ -184,6 +203,7 @@ export interface UpdateAccountInput {
   status?: LoginStatus;
   profile_path?: string | null;
   last_sync_at?: string | null;
+  last_upload_at?: string | null;
 }
 
 export function updateAccount(
@@ -221,6 +241,7 @@ export interface InsertSnapshotInput {
   downloads?: number | null;
   detected_limit?: number | null;
   remaining_limit?: number | null;
+  last_upload_at?: string | null;
   raw_snapshot_json?: string | null;
 }
 
@@ -228,10 +249,10 @@ export function insertSnapshot(input: InsertSnapshotInput, db = getDb()): Metric
   const stmt = db.prepare(
     `INSERT INTO metric_snapshots
        (account_id, portfolio_count, pending_count, approved_count, rejected_count,
-        balance, earnings, downloads, detected_limit, remaining_limit, raw_snapshot_json)
+        balance, earnings, downloads, detected_limit, remaining_limit, last_upload_at, raw_snapshot_json)
      VALUES
        (@account_id, @portfolio_count, @pending_count, @approved_count, @rejected_count,
-        @balance, @earnings, @downloads, @detected_limit, @remaining_limit, @raw_snapshot_json)`,
+        @balance, @earnings, @downloads, @detected_limit, @remaining_limit, @last_upload_at, @raw_snapshot_json)`,
   );
   const result = stmt.run({
     account_id: input.account_id,
@@ -244,6 +265,7 @@ export function insertSnapshot(input: InsertSnapshotInput, db = getDb()): Metric
     downloads: input.downloads ?? null,
     detected_limit: input.detected_limit ?? null,
     remaining_limit: input.remaining_limit ?? null,
+    last_upload_at: input.last_upload_at ?? null,
     raw_snapshot_json: input.raw_snapshot_json ?? null,
   });
   return db

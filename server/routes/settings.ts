@@ -17,6 +17,7 @@ settingsRouter.get('/', (_req, res) => {
       db_path: getDbPath(),
     },
     sync_delay_ms: Number(getSetting('sync_delay_ms') ?? '2000'),
+    upload_threshold_days: Number(getSetting('upload_threshold_days') ?? '7'),
   });
 });
 
@@ -27,6 +28,16 @@ settingsRouter.put('/sync_delay_ms', (req, res) => {
     return res.status(400).json({ error: 'sync_delay_ms must be between 0 and 60000.' });
   }
   setSetting('sync_delay_ms', String(Math.floor(n)));
+  return res.json({ ok: true });
+});
+
+settingsRouter.put('/upload_threshold_days', (req, res) => {
+  const body = req.body as { value?: unknown };
+  const n = Number(body.value);
+  if (!Number.isFinite(n) || n < 1 || n > 365) {
+    return res.status(400).json({ error: 'upload_threshold_days must be between 1 and 365.' });
+  }
+  setSetting('upload_threshold_days', String(Math.floor(n)));
   return res.json({ ok: true });
 });
 

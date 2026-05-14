@@ -48,6 +48,7 @@ async function syncOne(account: AccountRow): Promise<SyncOutcome> {
           downloads: result.metrics.downloads,
           detected_limit: result.metrics.detected_limit,
           remaining_limit: result.metrics.remaining_limit,
+          last_upload_at: result.metrics.last_upload_at,
           // Persist only a compact JSON summary, NOT the page text (which may
           // contain cookie-derived UI). The PRD allows raw_snapshot_json but
           // we deliberately keep it scrubbed of any session-sensitive data.
@@ -61,15 +62,20 @@ async function syncOne(account: AccountRow): Promise<SyncOutcome> {
             downloads: result.metrics.downloads,
             detected_limit: result.metrics.detected_limit,
             remaining_limit: result.metrics.remaining_limit,
+            last_upload_at: result.metrics.last_upload_at,
             contributor_name: result.metrics.contributor_name,
           }),
         });
         snapshotId = snap.id;
       }
+      // Only overwrite the account-level last_upload_at if the scraper actually
+      // found one. Otherwise keep whatever the user may have set manually.
+      const detectedUpload = result.metrics?.last_upload_at ?? null;
       updateAccount(account.id, {
         status: result.status,
         contributor_name: result.metrics?.contributor_name ?? account.contributor_name,
         last_sync_at: new Date().toISOString(),
+        ...(detectedUpload ? { last_upload_at: detectedUpload } : {}),
       });
       outcome = {
         account_id: account.id,

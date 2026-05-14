@@ -81,6 +81,20 @@ accountsRouter.patch('/:id', (req, res) => {
     }
     patch.login_method = body.login_method;
   }
+  if (body.last_upload_at !== undefined) {
+    const raw = body.last_upload_at;
+    if (raw === null || raw === '') {
+      patch.last_upload_at = null;
+    } else if (typeof raw === 'string') {
+      const t = raw.trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(t)) {
+        return res.status(400).json({ error: 'last_upload_at must be an ISO date (YYYY-MM-DD).' });
+      }
+      patch.last_upload_at = t;
+    } else {
+      return res.status(400).json({ error: 'last_upload_at must be a string or null.' });
+    }
+  }
   const account = updateAccount(id, patch);
   const snapshot = latestSnapshotForAccount(id);
   return res.json({ account: { ...account, latest_snapshot: snapshot ?? null } });
